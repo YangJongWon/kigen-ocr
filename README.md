@@ -1,15 +1,47 @@
+<div align="center">
+
 # kigen-ocr
 
-Tiny, dependency-free OCR for **Japanese best-before / use-by dates** (賞味期限 / 消費期限) on product packaging. Runs in the browser or Node. The library is one ES module (`kigen-ocr.js`, ~34 KB) plus an int8 model (`kigen.bin`, ~770 KB).
+**Reads the expiry date on a package. Nothing else, and nothing wrong.**
 
-日本の商品パッケージの賞味期限・消費期限を読む、依存ライブラリなしの小さな OCR です。ブラウザでも Node でも動きます。
+A tiny OCR for best-before / use-by dates (賞味期限 · 消費期限 · 소비기한) on product packaging.<br>
+One ES module plus an 0.8 MB int8 model, no dependencies, in the browser or Node. Trained for dates only.
 
-- Reads printed, inkjet dot-matrix and faint laser-etched date lines
-- Parses Japanese formats: `2026年3月31日`, `令和8年3月`, `R8.3.31`, `令8.3.31`, `平31.4.30`, `2026年3月下旬`, `二〇二六年…`, full-width digits, times (`14時30分`, `午後2時`)
-- Also parses numeric and English formats: `2026.03.31`, `31/03/2026`, `260331`, `24 APR 2026`, `AUG292026`
-- Straightens tilted text (any angle) and retries upside down / sideways reads
-- Splits a box with several lines (e.g. a 賞味期限 line above the date) and takes the label from the neighbouring line
-- **Strict by default**: it would rather return no date than a wrong one (see [Strict mode](#strict-mode))
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+![No dependencies](https://img.shields.io/badge/dependencies-none-555)
+![Model 0.8 MB](https://img.shields.io/badge/model-0.8%20MB%20int8-555)
+![Browser · Node](https://img.shields.io/badge/runs%20in-browser%20%C2%B7%20Node-339933?logo=javascript&logoColor=white)
+
+**English** · [한국어](README.ko.md) · [日本語](README.ja.md) · [简体中文](README.zh-CN.md)
+
+<br>
+
+<table>
+  <tr>
+    <td align="center"><img src="docs/demo1.png" width="200" alt="賞味期限 2026年3月下旬 read as 2026-03, late March"><br><sub><b>Kanji</b>, 10-day parts</sub></td>
+    <td align="center"><img src="docs/demo2.png" width="200" alt="Inkjet dot-matrix R8.11.15 read as 2026-11-15"><br><sub><b>Inkjet dots</b>, Reiwa era</sub></td>
+    <td align="center"><img src="docs/demo3.png" width="200" alt="소비기한 2026년 3월 하순 read as 2026-03, late March"><br><sub><b>Korean</b> labels</sub></td>
+  </tr>
+</table>
+
+</div>
+
+## Why kigen-ocr
+
+- **Made for one job.** General OCR engines are tens of megabytes and read everything on the label. kigen-ocr only knows the characters dates are written with, so it fits in under 1 MB and reads a date line in tens of milliseconds on a PC.
+- **Strict by default.** A wrong expiry date entered silently is worse than none. When a read is cut off, unstable or ambiguous, it returns no date and says why, and the camera simply tries the next frame (see [Strict mode](#strict-mode)).
+- **Knows how dates are really printed.** Inkjet dot-matrix, faint laser etching and embossing; `令和8年3月`, `R8.3.31`, `2026年3月下旬`, `二〇二六年…`, `소비기한 2026.03.31`, `2026년 3월 하순`, `31/03/2026`, `24 APR 2026`, `20261231235959`; full-width digits and spaces.
+- **Runs where the camera is.** Plain JavaScript and a small WebAssembly SIMD kernel: no server, nothing uploaded.
+
+## What it reads
+
+- Printed, inkjet dot-matrix, faint laser-etched and embossed date lines
+- Japanese formats: `2026年3月31日`, `令和8年3月`, `R8.3.31`, `令8.3.31`, `平31.4.30`, `2026年3月下旬`, `二〇二六年…`, times (`14時30分`, `午後2時`)
+- Korean formats: `2026년 3월 31일`, `2026년 3월 하순` / `상순` / `중순`, `26년 2월말`, `2026.04 초`
+- Numeric and English formats: `2026.03.31`, `31/03/2026`, `260331`, `24 APR 2026`, `AUG292026`
+- Date and time as one digit run: `202612312359`, `20261231235959`, `20261231 2359`
+- Full-width digits, letters and spaces (`２０２６　年．　１２　月`, `ＥＸＰ`)
+- Tilted text (any angle), upside down and sideways; a box with several lines (it takes the label, e.g. 賞味期限, from the neighbouring line)
 
 ## Quick start
 
@@ -40,7 +72,7 @@ const model = await loadModel(buf.buffer.slice(buf.byteOffset, buf.byteOffset + 
 const r = readRegion(model, { data: rgbaBytes, width, height }); // ImageData-like
 ```
 
-`index.html` is a small demo (camera with a frame, or pick an image and drag a box). Serve the folder over HTTP(S); the camera needs HTTPS or `localhost`.
+`web/index.html` is a small demo (camera with a guide frame, or pick an image and drag a box). Serve the `web` folder over HTTP(S); the camera needs HTTPS or `localhost`.
 
 ## API
 
@@ -66,7 +98,7 @@ Result:
 | field | |
 |---|---|
 | `date` | parsed date (see `parseDate`) or `null` |
-| `rejected` | when strict mode dropped a reading: `{ date, reason }`, reason `"lowconf"` or `"unstable"` |
+| `rejected` | when strict mode dropped a reading: `{ date, reason }`, reason `"lowconf"`, `"unstable"`, `"dekad"` (10-day mark unclear), `"edge"` / `"partial"` / `"cut"` (the end may be cut off), `"production"` (a manufacturing date) |
 | `text`, `conf` | raw recognized text and mean character confidence of the chosen line |
 | `dateConf` | mean confidence of only the characters the date was read from (`"2令8.3.15-"` → `令8.3.15`), so junk beside the date does not lower it; `null` when no date was found. Use this, not `conf`, to judge a date |
 | `probs` | per-character confidence, aligned with `[...text]` |
@@ -109,6 +141,7 @@ parseDate("賞味期限 R8.3下旬")
 ### Low-level
 `recognize(model, x, w)`, `toGray(img)`, `toInput(gray, w, h, model)`, `estimateSkew(gray, w, h)`.
 
+
 ## Strict mode
 
 A wrong expiry date entered silently is worse than no read, so `readRegion` drops:
@@ -116,33 +149,37 @@ A wrong expiry date entered silently is worse than no read, so `readRegion` drop
 - broken years (`22027/03/31`: a label edge read as "2")
 - yearless numeric month-day (`2/8`), unless a time follows (`11.09 14:00`)
 - two-part dates with a 2-digit year (`03/31`, `26.3`) unless marked (`26.4月初`)
-- cut-off dates (`2022.01.`, `/12/2021`) and dates whose era was likely lost (`7/2/10`)
+- cut-off dates (`2022.01.`, `/12/2021`), dates whose era was likely lost (`7/2/10`), and dates whose last glyph may lie beyond the frame or behind its edge
+- 10-day marks it cannot tell apart (初 / 末, 上 / 下, 초 / 말, 상 / 하): reading the wrong one moves the date by 20 days
 - low-confidence and unstable reads (`minConf`, `recheck`)
 
 Kanji month-day (`11月9日`) and anything with a 4-digit year or an era are kept. In camera mode a dropped frame is cheap: the next frame tries again.
 
 ## Accuracy (measured on a PC, strict mode)
 
-| set | correct | wrong date | no date |
-|---|---|---|---|
-| ExpDate real photos, cropped to the date (1,173) | 84% | 1.3% | 14% |
-| one-letter era `R8.3.31`, synthetic (300) | 82% | 2.7% | 15% |
-| one-kanji era `令8.3.31`, synthetic (300) | 78% | 2.0% | 20% |
-| product photos, wide box with neighbouring lines (199) | 68% | 3.5% | 28% |
+| set | result |
+|---|---|
+| ExpDate product photos, cropped to the date, `readRegion` (664) | 92.3% exact date |
+| ExpDate date-line crops, recognizer only (510) | 98.0% of digits right |
+| ExpDate photos in a 7:1 camera guide, with the detector (300) | 96% right, 1.3% wrong date |
+| the same, 3.5x farther away (300) | 88% right, 5.3% wrong date |
+| the same, guide 2:1 and label tilted 30° (300) | 83% right, 2.3% wrong date |
+| date + time as one digit run `20261231235959`, synthetic (600) | 82% all digits right |
+| Korean 10-day parts `2026년 3월 하순`, synthetic (600) | 72% date and part right |
 
-Tilted / turned copies of the product photos (10°–270°) read at roughly 70–89% with 0–2.5% wrong dates (measured with the previous model). ExpDate is mostly numeric and English dates, so Japanese formats are only covered by synthetic tests; real Japanese label photos have not been benchmarked yet.
+ExpDate is mostly numeric and English dates, so Japanese and Korean formats are covered by synthetic tests; real Japanese label photos have not been benchmarked yet.
 
 Speed (PC, single thread, Node 24): ~32 ms for a tight crop, ~130 ms for a wide box with neighbouring lines (one 256 px line: ~14 ms). The convolutions run in a small WebAssembly SIMD kernel embedded in `kigen-ocr.js` (`web/gemm.wat`): each layer input is quantized once to 13-bit integers, unfolded (im2col) and multiplied by the int8 weights with `i32x4.dot_i16x8_s` (exact int32 sums). `loadModel(src, { int8: false })` uses a float32 SIMD kernel instead (~2x slower, same accuracy); without WebAssembly SIMD it falls back to plain JS (~9x slower). Not measured on phones.
 
 ## Limitations
 
-- Expects the user to frame the date line; there is no detector for whole labels.
+- Works best when the user frames the date line. Whole views without a frame (`kigen-scene.js`) are slow: ~2 s for a 0.3 MP view on a PC.
 - Model input is 32 px high: very small or blurry text loses digits.
-- Japanese-format accuracy is measured on synthetic images only.
+- Japanese and Korean formats are measured on synthetic images only.
 
 ## Training (optional)
 
-The model is trained on **synthetic images only** (`gen.py`): text rendered with fonts in random styles (print, inkjet dots, faint etching) on packaging-like backgrounds. Real photos (ExpDate) were used for evaluation only.
+The model is trained mostly on **synthetic images** (`gen.py`): text rendered with fonts in random styles (print, inkjet dots, faint etching, embossing) on packaging-like backgrounds. With `KIGEN_REAL=1` it also mixes in date lines from the ExpDate training split (`real_lines.py`, not distributed); the accuracy above is measured on the other splits.
 
 ```
 uv run python run_train.py --steps 40000          # from scratch
@@ -163,6 +200,7 @@ After editing `web/gemm.wat`, rebuild the embedded kernel with `npm install && n
 
 `gen.py` uses Windows fonts from `C:/Windows/Fonts` (MS Gothic/Mincho, Meiryo, Yu Gothic, BIZ UD, UD Digi Kyokasho, Noto Sans JP, and Latin fonts); adjust the paths on other systems. No font files are distributed.
 
+
 ## License
 
-MIT, see [LICENSE](LICENSE).
+[MIT](LICENSE)
