@@ -1516,10 +1516,16 @@ export function parseDate(text, opts = {}) {
   // drop label words so an era letter glued to them still parses: "EXPH1.12.12", "BBR8.3.1"
   s = markMonths(s.replace(/BEST ?BEFORE|USE ?BY|EXP\.?|BB|MFG|MFD|PROD|HSD|NSX/g, " "))
     .replace(/(?<=\d)O(?![A-Z])|(?<![A-Z])O(?=\d)/g, "0"); // "2022.09.1O", "202O" (letter O next to digits)
+  // date and time as one digit run: 20261231235959 (YYYYMMDDhhmmss) / 202612312359 (YYYYMMDDhhmm),
+  // or the time apart: "20261231 2359" / "20261231 235959". The time is taken only when it is one
+  // (hh < 24, mm / ss < 60); the date goes on as the compact 8-digit form.
+  let ctime = null;
+  s = s.replace(/(?<!\d)(20\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01]))\s?([01]\d|2[0-3])([0-5]\d)([0-5]\d)?(?!\d)/,
+    (all, date, h, mi) => { ctime = `${h}:${mi}`; return date + " "; });
   // time: 14時 / 14時30分 / 午後2時 / 14:30
-  let time = null;
+  let time = ctime;
   const tm = s.match(/(午前|午後)?(\d{1,2})時(?:(\d{1,2})分)?|(?:^|\D)(\d{1,2}):(\d{2})(?!\d)/);
-  if (tm) {
+  if (tm && !time) {
     let h = +(tm[2] ?? tm[4]);
     const mi = +(tm[3] ?? tm[5] ?? 0);
     if (tm[1] === "午後" && h < 12) h += 12;

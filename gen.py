@@ -103,6 +103,11 @@ LABEL_ONLY = ["賞味期限", "消費期限", "賞味期限:", "消費期限:", 
 
 
 ML_P = 0.3  # share of non-Japanese lines (Korean, Chinese, Taiwan, South-East Asia)
+# share of date+time lines printed as one 12 / 14-digit run (YYYYMMDDhhmm[ss]). KIGEN_DT14=1
+# KIGEN_DT14=2: twice as many date+time lines, 70% of them as one digit run
+_DT14 = os.environ.get("KIGEN_DT14", "0")
+DT14_P = {"1": 0.5, "2": 0.7}.get(_DT14, 0.0)
+DT_W = 18 if _DT14 == "2" else 9
 # share of Korean lines given as a 10-day part (2026년 3월 하순). KIGEN_KODEKAD=1
 KODEKAD_P = 0.5 if os.environ.get("KIGEN_KODEKAD", "0") == "1" else 0.0
 
@@ -231,7 +236,7 @@ def rand_text():
     sep = random.choices([".", "/", "-", " ", ""], [10, 4, 2, 2, 4])[0]
     if sep == "":
         p = True
-    k = random.choices(range(11), [22, 22, 6, 9, 5, 9, 4, 3, 1.5, 9, 7])[0]
+    k = random.choices(range(11), [22, 22, 6, 9, 5, 9, 4, 3, 1.5, DT_W, 7])[0]
     if random.random() < DEKAD_P:
         k = 4
     ksep = random.random() < KSEP_P
@@ -332,6 +337,9 @@ def rand_text():
             f"午前{h12}時", f"午後{h12}時", f"午後{h12}時{mm}分", f"午前{h12}時{mm:02d}分",
             f"{hh:02d}:{mm:02d}", f"{hh}:{mm:02d}", f"{hh:02d}:{mm:02d}"])
         s += ("" if s.endswith("日") and random.random() < 0.5 else " ") + tm
+        if random.random() < DT14_P:  # date and time as one digit run: 20261231235959 / 202612312359 / 20261231 2359
+            se = random.choice([0, 0, random.randint(0, 59)])
+            s = f"{y}{m:02d}{min(d, 28):02d}" + random.choice(["", "", " "]) + f"{hh:02d}{mm:02d}" + (f"{se:02d}" if random.random() < 0.6 else "")
 
     r = random.random()
     if r < 0.22:
