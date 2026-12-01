@@ -41,6 +41,7 @@ One ES module plus an 0.8 MB int8 model, no dependencies, in the browser or Node
 - Numeric and English formats: `2026.03.31`, `31/03/2026`, `260331`, `24 APR 2026`, `AUG292026`
 - Date and time as one digit run: `202612312359`, `20261231235959`, `20261231 2359`
 - Full-width digits, letters and spaces (`２０２６　年．　１２　月`, `ＥＸＰ`)
+- Cigarette pack bottoms: JT's `2026.12` is read as the expiry; manufacture codes (Philip Morris, BAT, American Spirit, KT&G) are read as text and never returned as a date
 - Tilted text (any angle), upside down and sideways; a box with several lines (it takes the label, e.g. 賞味期限, from the neighbouring line)
 
 ## Quick start
@@ -161,10 +162,10 @@ Kanji month-day (`11月9日`) and anything with a 4-digit year or an era are kep
 |---|---|
 | ExpDate product photos, cropped to the date, `readRegion` (664) | 92.3% exact date |
 | ExpDate date-line crops, recognizer only (510) | 98.0% of digits right |
-| ExpDate photos in a 7:1 camera guide, with the detector (300) | 96% right, 1.3% wrong date |
-| the same, 3.5x farther away (300) | 88% right, 5.3% wrong date |
-| the same, guide 2:1 and label tilted 30° (300) | 83% right, 2.3% wrong date |
-| date + time as one digit run `20261231235959`, synthetic (600) | 82% all digits right |
+| ExpDate photos in a 7:1 camera guide, with the detector (300) | 96% right, 1.7% wrong date |
+| the same, 3.5x farther away (300) | 89% right, 5.0% wrong date |
+| the same, guide 2:1 and label tilted 30° (300) | 82% right, 2.3% wrong date |
+| date + time as one digit run `20261231235959`, synthetic (600) | 83% all digits right |
 | Korean 10-day parts `2026년 3월 하순`, synthetic (600) | 72% date and part right |
 
 ExpDate is mostly numeric and English dates, so Japanese and Korean formats are covered by synthetic tests; real Japanese label photos have not been benchmarked yet.
@@ -184,6 +185,7 @@ The model is trained mostly on **synthetic images** (`gen.py`): text rendered wi
 ```
 uv run python run_train.py --steps 40000          # from scratch
 uv run python run_train.py --init model.pt --lr 5e-4 --steps 6000 --out model_ft.pt
+uv run python run_train.py --init model.pt --teacher model.pt --lr 1e-4 --steps 5000 --out model_kd.pt   # keep the rest close to model.pt
 uv run python export.py --ckpt model.pt           # -> web/kigen.bin, web/fixture.json
 node web/test-parse.mjs && node web/test-model.mjs
 ```

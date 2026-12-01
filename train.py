@@ -3,6 +3,7 @@
 uv run python train.py [--steps 40000]
 """
 import argparse
+import re
 import random
 import time
 
@@ -14,6 +15,11 @@ import torch.nn.functional as F
 import gen
 
 V = len(gen.VOCAB)
+
+
+# cigarette pack codes (gen.tobacco_text: Philip Morris / BAT / American Spirit / KT&G): no teacher
+# targets on these lines, the deployed model never learned them
+TOBACCO_CODE = re.compile(r"^(?=.*[A-Z])(?=.*\d)[A-Z0-9]{4,}(?: [A-Z0-9]+)?$|^\d{5,6}(?: \d{4,5})?$|^\d{4} \d{5}$")
 
 
 def cbr(i, o, k=3, s=1, p=1):
@@ -116,6 +122,11 @@ def main():
     ap.add_argument("--init", default=None)
     ap.add_argument("--lr", type=float, default=2e-3)
     ap.add_argument("--out", default="model.pt")
+    # distillation: keep the per-frame outputs close to a teacher checkpoint (the deployed model)
+    # on every line except the ones the teacher should not be copied on (cigarette codes), so a
+    # fine-tune that adds a new kind of line does not drift on the rest
+    ap.add_argument("--teacher", default=None)
+    ap.add_argument("--kd", type=float, default=1.0)
     args = ap.parse_args()
     dev = "cuda"
     random.seed(12345)
@@ -138,12 +149,30 @@ def main():
     opt = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=1e-4)
     sched = torch.optim.lr_scheduler.OneCycleLR(opt, args.lr, total_steps=args.steps, pct_start=0.05)
     ctc = nn.CTCLoss(zero_infinity=True)
+    teacher = None
+    if args.teacher:
+        tsd = torch.load(args.teacher, map_location=dev)
+        teacher = Net(n=tsd["fc.weight"].shape[0]).to(dev)
+        teacher.load_state_dict(tsd)
+        teacher.eval()
+        print("teacher", args.teacher, "kd", args.kd)
     best, t0, step = -1, time.time(), 0
-    for x, y, yl, _ in batches(args.bs, args.workers):
+    for x, y, yl, texts in batches(args.bs, args.workers):
         x = x.to(dev, non_blocking=True)
-        lp = model(x).log_softmax(-1).permute(1, 0, 2)  # T,B,V
+        out = model(x)
+        lp = out.log_softmax(-1).permute(1, 0, 2)  # T,B,V
         il = torch.full((x.shape[0],), lp.shape[0], dtype=torch.long)
         loss = ctc(lp.float(), y, il, yl)
+        if teacher is not None:
+            keep = torch.tensor([not TOBACCO_CODE.match(t) for t in texts], device=dev)
+            if keep.any():
+                with torch.no_grad():
+                    tp = teacher(x[keep]).float().softmax(-1)
+                    if tp.shape[-1] < out.shape[-1]:
+                        tp = nn.functional.pad(tp, (0, out.shape[-1] - tp.shape[-1]))
+                sl = out[keep].float().log_softmax(-1)
+                kd = (tp * (tp.clamp_min(1e-8).log() - sl)).sum(-1).mean()
+                loss = loss + args.kd * kd
         opt.zero_grad(set_to_none=True)
         loss.backward()
         nn.utils.clip_grad_norm_(model.parameters(), 5)
@@ -151,7 +180,8 @@ def main():
         sched.step()
         step += 1
         if step % 200 == 0:
-            print(f"step {step} loss {loss.item():.3f} {time.time() - t0:.0f}s", flush=True)
+            print(f"step {step} loss {loss.item():.3f}" + (f" kd {kd.item():.3f}" if teacher is not None and keep.any() else "")
+                  + f" {time.time() - t0:.0f}s", flush=True)
         if step % 2000 == 0 or step == args.steps:
             acc, c = evaluate(model, val, dev)
             print(f"== step {step} val line-acc {acc:.4f} CER {c:.4f}", flush=True)

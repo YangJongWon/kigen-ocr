@@ -123,6 +123,48 @@ CLIP_P = 0.06 if _DEKAD_ON else 0.0    # per side: up to 8% of the end glyph's w
 
 THAI_MFG, THAI_EXP, THAI_BB = "ผลิต", "หมดอายุ", "ควรบริโภคก่อน"
 
+# Cigarette / heat-stick pack bottoms (KIGEN_TOBACCO=1). From public how-to-read articles (2026-12,
+# not maker specs): JT prints the expiry itself as "2026.12"; Philip Morris a 10-character code
+# (5th = year digit, 6-8 = day of year: manufacture); BAT 12 characters with year digit + month
+# letter A-M without I; American Spirit 6 digits (day of year + year); KT&G 5 digits YMMDD
+# (manufacture), export packs "1122 00515". Only JT's line is an expiry; the codes are read as
+# plain text so the model gets their letters and digits right (the parser leaves them alone).
+TOBACCO_P = 0.08 if os.environ.get("KIGEN_TOBACCO", "0") == "1" else 0.0
+BAT_MONTH = "ABCDEFGHJKLM"
+AL = "ABCDEFGHJKLMNPRSTUVWXYZ"  # codes: no I / O / Q (they read as 1 / 0 in many fonts)
+
+
+def tobacco_text(kind=None):
+    y, m = random.randint(2024, 2031), random.randint(1, 12)
+    dig = lambda n: "".join(random.choice("0123456789") for _ in range(n))
+    aln = lambda n: "".join(random.choice(AL + "0123456789") for _ in range(n))
+    k = kind or random.choices(["jt", "pm", "bat", "as", "ktg"], [5, 2, 2, 1, 2])[0]
+    if k == "jt":
+        t = f"{y}.{m:02d}"
+        r = random.random()
+        if r < 0.2:
+            t = random.choice(["賞味期限 ", "賞味期限", "賞味期限:"]) + t
+        elif r < 0.35:
+            t = t + " " + aln(random.randint(2, 6))           # line / machine code beside it
+    elif k == "pm":
+        t = random.choice(AL) + random.choice(AL) + dig(2) + str(y % 10) + f"{random.randint(1, 366):03d}" + dig(2)
+    elif k == "bat":
+        t = aln(random.randint(2, 4)) + str(y % 10) + random.choice(BAT_MONTH)
+        t += aln(12 - len(t))
+    elif k == "as":
+        t = f"{random.randint(1, 366):03d}" + dig(1) + f"{y % 100:02d}"
+    else:
+        t = f"{y % 10}{m:02d}{random.randint(1, 28):02d}"
+        r = random.random()
+        if r < 0.3:
+            t += " " + dig(4)                                   # machine number
+        elif r < 0.45:
+            t = f"{m:02d}{random.randint(1, 28):02d} {random.randint(0, 9)}{dig(4)}"  # export "1122 00515"
+    if " " not in t and len(t) >= 10 and random.random() < 0.3:   # long codes often split in two groups
+        c = random.randint(4, len(t) - 4)
+        t = t[:c] + " " + t[c:]
+    return visual_variant(t), norm_label(t)
+
 
 def ml_text(lang=None):
     """Date lines as printed in Korea, China, Taiwan, Thailand, Vietnam, Indonesia/Malaysia.
@@ -214,6 +256,8 @@ def ml_text(lang=None):
 
 
 def rand_text():
+    if random.random() < TOBACCO_P:
+        return tobacco_text()
     if random.random() < ML_P:
         return ml_text()
     # a label line on its own (the line above the date once a box is split into lines)

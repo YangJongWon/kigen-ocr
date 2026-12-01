@@ -86,6 +86,10 @@ const cases = [
   ["２０２６１２３１２３５９５９", "2026-12-31"],
   ["消費期限　２０２６１２３１　２３５９", "2026-12-31", "消費期限"],
   ["20261231 235959", "2026-12-31"],
+  // cigarette pack bottoms: JT prints the expiry itself (year.month)
+  ["2026.12", "2026-12"],
+  ["２０２６．１２", "2026-12"],
+  ["2027.03 K4", "2027-03"],
   ["소비기한 2026.03 상순까지", "2026-03", "소비기한", "2026-03-10"],
   ["2026년 03월 중순", "2026-03", null, "2026-03-20"],
   ["26년 2월말", "2026-02", null, "2026-02-28"],
@@ -223,6 +227,16 @@ for (const [t, want, kind, type] of multiCases) {
 
 // strict mode: readings OCR noise produces easily must give no date at all
 const strictCases = [
+  // cigarette manufacture codes (Philip Morris, BAT, American Spirit, KT&G): not expiry dates
+  ["NB24032414", null],
+  ["MW79 703490", null],
+  ["4KPV1F3RV6JR", null],
+  ["ＮＢ２４０３２４１４", null],
+  ["333213", null],
+  ["10504", null],
+  ["10504 7346", null],
+  ["1122 00515", null],
+  ["１０５０４　７３４６", null],
   ["22027/03/31", null],                  // label edge read as "2": broken year
   ["20327/6/20", null],
   ["2/8", null],                          // yearless, no time
